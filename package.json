@@ -1,0 +1,67 @@
+{
+  "name": "dsh-zai-coding-plan",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zhipu GLM Coding Plan model provider with a multi-account quota-aware pool and composer quota badge for DeepSeek Harness",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/leoxiaofei/dsh-zai-coding-plan.git"
+  },
+  "homepage": "https://github.com/leoxiaofei/dsh-zai-coding-plan#readme",
+  "bugs": {
+    "url": "https://github.com/leoxiaofei/dsh-zai-coding-plan/issues"
+  },
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0",
+    "dsh": "^0.3.0-rc.4"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "third_party/ZCode-APACHE-2.0.txt"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-model-selection",
+        "@deepseek-ai/dsh-api-remotes"
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check index.js && node --check client.js && node scripts/check-package.mjs"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "zhipu",
+    "bigmodel",
+    "glm",
+    "coding-plan"
+  ]
+}

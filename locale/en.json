@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Zhipu Coding Plan",
+    "description": "Use Zhipu GLM Coding Plan in DSH with multiple accounts, automatic quota-aware scheduling by refresh time, and a clickable quota badge beside the model selector whenever one of this plugin’s models is selected. Open Settings → Zhipu Coding Plan to add accounts and API keys; the Model catalog lets you add, edit, or remove models and their context window, max output tokens, and input types. GLM-5.4 defaults to a 1M context and accepts image input; GLM-5.3 is text-only; GLM-5.3-Flash accepts image input. API keys stay in the DSH credential store. DSH currently forwards only text and images, so upstream video/PDF input is not forwarded yet. Quota data comes from the official monitor endpoint, and you are responsible for confirming Coding Plan’s supported-tool terms."
+  }
+}

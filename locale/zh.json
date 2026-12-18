@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "智谱 Coding Plan",
+    "description": "在 DSH 中接入智谱 GLM Coding Plan：可配置多个账号，按额度刷新时间自动规划优先账号，并在选中本插件模型时于模型选择器旁显示可点击的额度图标。打开 设置 → 智谱 Coding Plan 添加账号和 API Key，并可在「模型目录」中增删或编辑模型、上下文窗口、最大输出 Token 与输入类型。GLM-5.4 默认 1M 上下文并支持图片输入；GLM-5.3 仅文本；GLM-5.3-Flash 支持图片输入。API Key 保存在 DSH 凭据库；当前 DSH 只透传文本与图片，上游的视频 / PDF 暂未透传；额度以官方监控接口返回为准，请自行确认 Coding Plan 的官方工具范围条款。"
+  }
+}
