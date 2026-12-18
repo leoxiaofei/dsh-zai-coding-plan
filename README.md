@@ -23,12 +23,13 @@
 
 ## 安装
 
-本仓库本身就是一个 DSH 插件 bundle。可从 GitHub 安装：
+本仓库本身就是一个 DSH 插件 bundle，已发布到 npm（`dsh-zai-coding-plan`）。安装方式：
 
-1. 在 DSH 的 **插件 → 添加插件** 中填写 `github:leoxiaofei/dsh-zai-coding-plan`（或执行 `dsh plugin --profile <profile> add github:leoxiaofei/dsh-zai-coding-plan`）。本地开发时也可直接添加本目录。
-2. 安装完成后，客户端模块会通过 HMR 或下次刷新页面向模型选择器注册模型提供方。
-3. 打开 **设置 → 智谱 Coding Plan**，点击「添加账号」，填写账号名称和 Coding Plan API Key。
-4. 回到对话，在模型选择器的 **智谱 Coding Plan** 分组中选择 `GLM-5.4`、`GLM-5.3` 或 `GLM-5.3-Flash`。模型选择器左侧会出现额度徽标。
+1. **npm（推荐）**：在 DSH 的 **插件 → 添加插件** 中填写 `dsh-zai-coding-plan`，或执行 `dsh plugin --profile <profile> add dsh-zai-coding-plan`。
+2. **GitHub**：填写 `github:leoxiaofei/dsh-zai-coding-plan`（或执行 `dsh plugin --profile <profile> add github:leoxiaofei/dsh-zai-coding-plan`）。本地开发时也可直接添加本目录。
+3. 安装完成后，客户端模块会通过 HMR 或下次刷新页面向模型选择器注册模型提供方。
+4. 打开 **设置 → 智谱 Coding Plan**，点击「添加账号」，填写账号名称和 Coding Plan API Key。
+5. 回到对话，在模型选择器的 **智谱 Coding Plan** 分组中选择 `GLM-5.4`、`GLM-5.3` 或 `GLM-5.3-Flash`。模型选择器左侧会出现额度徽标。
 
 > 首次安装新的宿主端插件通常需要重建 profile；插件管理器调用 `install_bundle` 后若提示 `applied` 即已生效。若当前客户端未热重载到新模型，刷新页面或重新打开 Window 即可。
 
