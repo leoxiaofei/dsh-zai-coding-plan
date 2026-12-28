@@ -40,7 +40,7 @@ function resolveRuntimePackage(name) {
       return pathToFileURL(runtimeRequire.resolve(name, { paths: [anchor] })).href
     } catch {}
   }
-  throw new Error(`dsh-zai-coding-plan: 无法解析 DSH 运行时依赖 ${name}（需要 DSH 0.3.x 运行环境）`)
+  throw new Error(`dsh-zai-coding-plan: 无法解析 DSH 运行时依赖 ${name}（需要 DSH 0.4.x 运行环境）`)
 }
 
 const z = (await import(resolveRuntimePackage('@deepseek-ai/schemastery'))).default

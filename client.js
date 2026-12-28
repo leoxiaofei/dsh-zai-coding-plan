@@ -1701,10 +1701,10 @@ window.__ModuleLoader__.load({
       const t = ctx.locale.bind(NS)
       const getLocale = () => ctx.locale.getLocale().active
       // `ctx.remote.$mount()` registers a dynamic nested service on
-      // `ctx.remote`; Cordis requires every nested `remote.<name>` access to be
+      // `ctx.remote`; Cordis requires every nested `remote:<name>` access to be
       // declared through inject, so mount the UI from the injected child
       // context instead of reading `ctx.remote.zaiCodingPlan` on the bare ctx.
-      ctx.inject(['remote.zaiCodingPlan'], connected => {
+      ctx.inject(['remote:zaiCodingPlan'], connected => {
         const rpc = connected.remote.zaiCodingPlan
         const unwrap = result => {
           if (!result || result.ok !== true) throw new Error(result?.error?.message || 'DSH 远程调用失败')

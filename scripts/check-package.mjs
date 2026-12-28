@@ -14,7 +14,7 @@ assert.equal(pkg.dsh.client.platform, 'web')
 assert.equal(pkg.exports['.'], './index.js')
 assert.equal(pkg.exports['./client'], './client.js')
 assert.equal(pkg.exports['./icon'], './icon.svg')
-assert.match(pkg.engines.dsh, /^\^0\.3\.0-rc\.4$/)
+assert.match(pkg.engines.dsh, /^\^0\.4\.0-rc\.1$/)
 assert.ok(pkg.files.includes('index.js') && pkg.files.includes('client.js') && pkg.files.includes('lib'))
 
 for (const file of ['index.js', 'client.js', 'cordis.patch.yml', 'README.md', 'LICENSE', 'icon.svg', 'locale/zh.json', 'locale/en.json', 'THIRD_PARTY_NOTICES.md', 'third_party/ZCode-APACHE-2.0.txt']) {
@@ -37,6 +37,8 @@ for (const locale of ['zh', 'en']) {
 
 // Verify every client-side translation key exists in both registered dictionaries.
 const client = read('client.js')
+assert.match(client, /ctx\.inject\(\['remote:zaiCodingPlan'\]/, 'client must inject the colon-qualified remote service key required by DSH 0.4')
+assert.ok(!client.includes("ctx.inject(['remote.zaiCodingPlan']"), 'client must not use the removed dot-qualified remote service key')
 const zhBlock = client.match(/\n    const zh = \{([\s\S]*?)\n    \}\n\n    const en = \{([\s\S]*?)\n    \}\n\n    const CSS = `/m)
 assert.ok(zhBlock, 'could not locate locale dictionaries in client.js')
 const evaluate = body => Function(`"use strict"; return ({${body}})`)( )

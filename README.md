@@ -2,7 +2,7 @@
 
 在 DeepSeek Harness（DSH）中使用 **智谱 GLM Coding Plan**：支持配置多个账号，按每周额度重置时间自动规划优先使用哪个账号，并在选中本插件的模型时，在模型选择器旁显示一个可点击的额度图标。
 
-当前插件面向 DSH `0.3.0-rc.4` 开发，参考了已安装的 `dsh-opencode-go` 的额度触发器、设置页与多账号交互方式，但调度与额度查询逻辑针对智谱 Coding Plan 单独实现。
+当前插件面向 DSH `0.4.0-rc.1` 开发（`engines.dsh: ^0.4.0-rc.1`），参考了已安装的 `dsh-opencode-go` 的额度触发器、设置页与多账号交互方式，但调度与额度查询逻辑针对智谱 Coding Plan 单独实现。0.3 及更早版本不再支持。
 
 ## 功能
 
@@ -152,8 +152,8 @@ models:
 
 - **官方工具范围**：据智谱官方文档，GLM Coding Plan 仅限在指定工具与产品环境中使用；DSH 不在该列表内。使用本插件前请自行确认你的订阅权益、所在地区与平台规则。本插件不会伪造其他客户端身份，模型请求使用 DSH 自身的 User-Agent。
 - **账号类型**：当前按个人版 Coding Plan 的常见额度接口实现；团队版 Key 可能需要额外交互或请求头，未在本次开发中验证。
-- **输入模态**：当前 DSH 0.3 的模型输入类型只有 `text` 与 `image`，消息体只向模型适配器传递图片附件，因此本插件只提供并转发这两种类型。GLM-5.4 / GLM-5.3-Flash 默认启用图片；用户消息中的图片会以 base64 `image_url` 形式发送（单次最多 8 张、总计 20 MB、单张按最长边 2048 / 4 MB 目标缩放）。工具结果中的图片仍按占位文本处理。
-- **视频 / PDF（上游支持、当前未透传）**：智谱官方文档与 ZCode 内置模型规则显示 GLM-5.4、GLM-5.3-Flash 还支持视频与 PDF，但 DSH 0.3 会把上传的非图片文件投影为文件引用文本，不会把 PDF/视频字节交给适配器，所以本插件不会把「视频 / PDF」显示为可用输入类型，也不能通过 DSH 上传发送它们。ZCode 在 Coding Plan 的 Anthropic Messages 通道用 `video`（`source.type=base64`）和 `document` 块，在 OpenAI 兼容通道用 `video_url`、`image_url` 和 `file`（`file_data` 为 `data:application/pdf;base64,...`）发送；本插件的 OpenAI 兼容请求目前只使用 `image_url`。
+- **输入模态**：当前 DSH 0.4 的模型输入类型只有 `text` 与 `image`，消息体只向模型适配器传递图片附件，因此本插件只提供并转发这两种类型。GLM-5.4 / GLM-5.3-Flash 默认启用图片；用户消息中的图片会以 base64 `image_url` 形式发送（单次最多 8 张、总计 20 MB、单张按最长边 2048 / 4 MB 目标缩放）。工具结果中的图片仍按占位文本处理。
+- **视频 / PDF（上游支持、当前未透传）**：智谱官方文档与 ZCode 内置模型规则显示 GLM-5.4、GLM-5.3-Flash 还支持视频与 PDF，但 DSH 0.4 会把上传的非图片文件投影为文件引用文本，不会把 PDF/视频字节交给适配器，所以本插件不会把「视频 / PDF」显示为可用输入类型，也不能通过 DSH 上传发送它们。ZCode 在 Coding Plan 的 Anthropic Messages 通道用 `video`（`source.type=base64`）和 `document` 块，在 OpenAI 兼容通道用 `video_url`、`image_url` 和 `file`（`file_data` 为 `data:application/pdf;base64,...`）发送；本插件的 OpenAI 兼容请求目前只使用 `image_url`。
 - **图标来源**：`icon.svg` 与设置导航图标使用 ZCode 的 Z.ai 应用/提供方标志（来自 `zai-org/ZCode` 仓库，Apache-2.0，详见 `THIRD_PARTY_NOTICES.md`）。
 - **模型目录**：默认内置目录不调用远端模型列表接口；智谱发布新模型时可在 **设置 → 模型目录** 中手动添加，或更新插件后恢复默认值。
 - **未使用真实 Key 进行端到端请求验证**：当前工作区没有可用的智谱 Coding Plan Key，因此额度与模型请求是通过单元测试（模拟 HTTP / SSE）和 DSH 实际安装、注册、客户端界面验证的；真实账号的额度返回和模型输出需由你在安装后填入 Key 验证。
