@@ -102,7 +102,7 @@ test('forwards resolved images when the configured model declares image input', 
       readImageRequest: async (ref, target) => {
         assert.equal(ref.attachmentId, 'att-1')
         assert.equal(target.maxImageBytes, 4 * 1024 * 1024)
-        return { mediaType: 'image/png', data: Uint8Array.from([1, 2, 3]) }
+        return { mediaType: 'image/png', data: Uint8Array.from([1, 2, 3]), bytes: 3 }
       },
     }),
     quota,
@@ -128,6 +128,137 @@ test('forwards resolved images when the configured model declares image input', 
   assert.deepEqual(chunks.at(-1).reason, { kind: 'stop' })
   assert.equal(body.messages[0].content[1].type, 'image_url')
   assert.match(body.messages[0].content[1].image_url.url, /^data:image\/png;base64,/)
+})
+
+test('requests image offload instead of failing when the request image budget is exceeded', async () => {
+  const accounts = [{ id: 'a', name: 'A', enabled: true, credentialRef: 'A' }]
+  const quota = makeQuota({ a: snapshot(now + 3_600_000) })
+  const model = {
+    id: 'glm-vision', name: 'GLM Vision', description: '',
+    contextWindow: 1_000_000, maxTokens: 128_000,
+    efforts: ['low', 'high', 'max'], defaultEffort: 'max', inputModalities: ['text', 'image'],
+  }
+  const image = id => ({ type: 'image', attachment: { attachmentId: id, name: `${id}.png`, mediaType: 'image/png', bytes: 3, width: 100, height: 100 } })
+  let fetches = 0
+  let body
+  const engine = new ZaiPlanEngine({
+    getConfig: () => ({ region: 'cn', accounts, maxRequestImages: 2, maxRequestImageMegabytes: 20 }),
+    getModels: () => [model],
+    getAttachments: () => ({
+      readImageRequest: async () => ({ mediaType: 'image/png', data: Uint8Array.from([1, 2, 3]), bytes: 3 }),
+    }),
+    quota,
+    resolveApiKey: async () => 'key-a',
+    fetchImpl: async (_url, init) => {
+      fetches++
+      body = JSON.parse(init.body)
+      return okStream(sseText('ok'))
+    },
+    now: () => now,
+  })
+  const messages = [{
+    role: 'user',
+    content: [{ type: 'text', text: 'look' }, image('one'), image('two'), image('three')],
+  }]
+  const first = []
+  for await (const chunk of engine.stream({ ...baseOptions, model: 'glm-vision', messages })) first.push(chunk)
+  assert.equal(fetches, 0)
+  assert.equal(first.length, 1)
+  assert.equal(first[0].type, 'finish')
+  assert.equal(first[0].reason.kind, 'error')
+  assert.equal(first[0].reason.failure.code, 'IMAGE_OFFLOAD_REQUIRED')
+  assert.equal(first[0].reason.failure.offloadImages, 1)
+
+  const retryMessages = [{
+    role: 'user',
+    content: [{ type: 'text', text: 'look' }, { ...image('one'), offloaded: true }, image('two'), image('three')],
+  }]
+  const retry = []
+  for await (const chunk of engine.stream({ ...baseOptions, model: 'glm-vision', messages: retryMessages })) retry.push(chunk)
+  assert.equal(fetches, 1)
+  assert.equal(retry.at(-1).reason.kind, 'stop')
+  assert.equal(body.messages[0].content.filter(part => part.type === 'image_url').length, 2)
+})
+
+test('warms the next account only after a successful call and when quota is below threshold', async () => {
+  const accounts = [
+    { id: 'a', name: 'A', enabled: true, credentialRef: 'A' },
+    { id: 'b', name: 'B', enabled: true, credentialRef: 'B' },
+  ]
+  const quota = makeQuota({
+    a: snapshot(now + 3_600_000, 95, now + 86_400_000, 20),
+    b: snapshot(now + 3_600_000, 10, now + 3 * 86_400_000, 10),
+  })
+  const requests = []
+  const engine = new ZaiPlanEngine({
+    getConfig: () => ({
+      region: 'cn', accounts,
+      warmupEnabled: true, warmupThresholdPercent: 10, warmupCooldownMinutes: 60,
+    }),
+    quota,
+    resolveApiKey: async account => `key-${account.id}`,
+    hooks: { onSuccess: account => quota.noteSuccess(account.id) },
+    fetchImpl: async (_url, init) => {
+      const body = JSON.parse(init.body)
+      requests.push({ auth: init.headers.authorization, body })
+      if (body.stream === false) return new Response('{"choices":[{"message":{"content":"ok"}}]}', { status: 200, headers: { 'content-type': 'application/json' } })
+      return okStream(sseText('hello'))
+    },
+    now: () => now,
+  })
+  const chunks = []
+  for await (const chunk of engine.stream(baseOptions)) chunks.push(chunk)
+  assert.equal(chunks.at(-1).reason.kind, 'stop')
+  await engine.waitForWarmup()
+  assert.equal(requests.length, 2)
+  assert.equal(requests[0].auth, 'Bearer key-a')
+  assert.equal(requests[0].body.stream, true)
+  assert.equal(requests[1].auth, 'Bearer key-b')
+  assert.equal(requests[1].body.stream, false)
+  assert.equal(requests[1].body.max_tokens, 1)
+  assert.equal(requests[1].body.model, 'glm-5.3-flash')
+  assert.deepEqual(requests[1].body.messages, [{ role: 'user', content: 'ping' }])
+  assert.equal(engine.lastWarmup.accountId, 'b')
+  assert.equal(engine.lastWarmup.ok, true)
+  assert.equal(engine.lastWarmup.trigger, 'low-quota')
+  assert.deepEqual(quota.calls.success, ['a', 'b'])
+
+  await engine.maybeWarmupAfterSuccess('a')
+  assert.equal(requests.length, 2, 'the per-account warm-up cooldown suppresses a second probe')
+})
+
+test('does not warm up when disabled or when remaining quota is above the threshold', async () => {
+  const accounts = [
+    { id: 'a', name: 'A', enabled: true, credentialRef: 'A' },
+    { id: 'b', name: 'B', enabled: true, credentialRef: 'B' },
+  ]
+  const builds = () => ({
+    getConfig: () => ({
+      region: 'cn', accounts,
+      warmupEnabled: true, warmupThresholdPercent: 1, warmupCooldownMinutes: 60,
+    }),
+    quota: makeQuota({
+      a: snapshot(now + 3_600_000, 50, now + 86_400_000, 20),
+      b: snapshot(now + 3_600_000, 10, now + 3 * 86_400_000, 10),
+    }),
+    resolveApiKey: async account => `key-${account.id}`,
+    fetchImpl: async () => okStream(sseText('hello')),
+    now: () => now,
+  })
+  const aboveThreshold = new ZaiPlanEngine(builds())
+  for await (const _chunk of aboveThreshold.stream(baseOptions)) {}
+  await aboveThreshold.waitForWarmup()
+  assert.equal(aboveThreshold.lastWarmup, null)
+
+  const disabledOptions = builds()
+  disabledOptions.getConfig = () => ({
+    region: 'cn', accounts,
+    warmupEnabled: false, warmupThresholdPercent: 100, warmupCooldownMinutes: 60,
+  })
+  const disabled = new ZaiPlanEngine(disabledOptions)
+  for await (const _chunk of disabled.stream(baseOptions)) {}
+  await disabled.waitForWarmup()
+  assert.equal(disabled.lastWarmup, null)
 })
 
 test('fails over after HTTP 429 before output and succeeds with the next account', async () => {

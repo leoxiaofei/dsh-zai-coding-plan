@@ -8,6 +8,10 @@ import {
   MIN_REFRESH_SECONDS, MODEL_CATALOG_VERSION, MODEL_LIMITS, DEFAULT_MODELS, MAX_MODELS, PACKAGE_NAME, PROVIDER_ID, REMOTE_NAMESPACE,
   clampRefreshSeconds, createAccountId, credentialRefForAccount, imageRequestTargetFor, normalizeModels, normalizeRegion,
   toModelDefinition,
+  DEFAULT_REQUEST_IMAGE_COUNT, MIN_REQUEST_IMAGE_COUNT, MAX_REQUEST_IMAGE_COUNT,
+  DEFAULT_REQUEST_IMAGE_MEGABYTES, MIN_REQUEST_IMAGE_MEGABYTES, MAX_REQUEST_IMAGE_MEGABYTES,
+  DEFAULT_WARMUP_THRESHOLD_PERCENT, MIN_WARMUP_THRESHOLD_PERCENT, MAX_WARMUP_THRESHOLD_PERCENT,
+  DEFAULT_WARMUP_COOLDOWN_MINUTES, MIN_WARMUP_COOLDOWN_MINUTES, MAX_WARMUP_COOLDOWN_MINUTES,
 } from './lib/models.js'
 import { CommandError, assertAccountLimit, assertModelLimit, parseCommand } from './lib/commands.js'
 import { QuotaStore } from './lib/quota-store.js'
@@ -65,6 +69,11 @@ const fields = {
   // Stored catalog metadata version. Missing/1 means the old catalog, whose
   // input subsets are migrated to the ZCode-derived defaults on read.
   modelCatalogVersion: z.number().min(1).max(MODEL_CATALOG_VERSION).default(1),
+  maxRequestImages: z.number().min(MIN_REQUEST_IMAGE_COUNT).max(MAX_REQUEST_IMAGE_COUNT).step(1).default(DEFAULT_REQUEST_IMAGE_COUNT),
+  maxRequestImageMegabytes: z.number().min(MIN_REQUEST_IMAGE_MEGABYTES).max(MAX_REQUEST_IMAGE_MEGABYTES).step(1).default(DEFAULT_REQUEST_IMAGE_MEGABYTES),
+  warmupEnabled: z.boolean().default(false),
+  warmupThresholdPercent: z.number().min(MIN_WARMUP_THRESHOLD_PERCENT).max(MAX_WARMUP_THRESHOLD_PERCENT).step(1).default(DEFAULT_WARMUP_THRESHOLD_PERCENT),
+  warmupCooldownMinutes: z.number().min(MIN_WARMUP_COOLDOWN_MINUTES).max(MAX_WARMUP_COOLDOWN_MINUTES).step(1).default(DEFAULT_WARMUP_COOLDOWN_MINUTES),
   accounts: z.array(z.object({
     id: z.string().required(),
     name: z.string().required(),
@@ -79,6 +88,12 @@ export const Config = z.object(Object.fromEntries(
 ))
 
 function readConfig(live) {
+  const valueOf = key => live?.[key]?.get?.() ?? live?.[key]
+  const clampInteger = (value, min, max, fallback) => {
+    const number = Number(value)
+    if (!Number.isFinite(number)) return fallback
+    return Math.min(max, Math.max(min, Math.round(number)))
+  }
   const accounts = Array.isArray(live.accounts.get()) ? live.accounts.get() : []
   const rawModelsValue = live.models?.get?.() ?? live.models
   const rawCatalogVersion = live.modelCatalogVersion?.get?.() ?? live.modelCatalogVersion
@@ -90,6 +105,11 @@ function readConfig(live) {
     refreshSeconds: clampRefreshSeconds(live.refreshSeconds.get(), DEFAULT_REFRESH_SECONDS),
     models,
     modelCatalogVersion: Number(rawCatalogVersion) >= MODEL_CATALOG_VERSION ? MODEL_CATALOG_VERSION : 1,
+    maxRequestImages: clampInteger(valueOf('maxRequestImages'), MIN_REQUEST_IMAGE_COUNT, MAX_REQUEST_IMAGE_COUNT, DEFAULT_REQUEST_IMAGE_COUNT),
+    maxRequestImageMegabytes: clampInteger(valueOf('maxRequestImageMegabytes'), MIN_REQUEST_IMAGE_MEGABYTES, MAX_REQUEST_IMAGE_MEGABYTES, DEFAULT_REQUEST_IMAGE_MEGABYTES),
+    warmupEnabled: valueOf('warmupEnabled') === true,
+    warmupThresholdPercent: clampInteger(valueOf('warmupThresholdPercent'), MIN_WARMUP_THRESHOLD_PERCENT, MAX_WARMUP_THRESHOLD_PERCENT, DEFAULT_WARMUP_THRESHOLD_PERCENT),
+    warmupCooldownMinutes: clampInteger(valueOf('warmupCooldownMinutes'), MIN_WARMUP_COOLDOWN_MINUTES, MAX_WARMUP_COOLDOWN_MINUTES, DEFAULT_WARMUP_COOLDOWN_MINUTES),
     accounts: accounts.map(account => ({
       id: String(account.id),
       name: String(account.name),
@@ -390,6 +410,12 @@ export function apply(ctx, raw) {
       serverTime: now,
       region: config.region,
       refreshSeconds: config.refreshSeconds,
+      maxRequestImages: config.maxRequestImages,
+      maxRequestImageMegabytes: config.maxRequestImageMegabytes,
+      warmupEnabled: config.warmupEnabled,
+      warmupThresholdPercent: config.warmupThresholdPercent,
+      warmupCooldownMinutes: config.warmupCooldownMinutes,
+      warmupLast: engine.lastWarmup ? { ...engine.lastWarmup } : null,
       models: config.models.map(model => ({ ...model, inputModalities: [...model.inputModalities] })),
       accounts,
       preferredAccountId: preferredAccount(plan)?.id ?? null,
@@ -422,6 +448,23 @@ export function apply(ctx, raw) {
       if (command.kind === 'set-refresh-seconds') {
         await editConfig(currentRaw => ({ ...currentRaw, refreshSeconds: command.seconds }))
         quota.markDirty()
+        return { success: true }
+      }
+      if (command.kind === 'set-image-limits') {
+        await editConfig(currentRaw => ({
+          ...currentRaw,
+          maxRequestImages: command.maxImages,
+          maxRequestImageMegabytes: command.maxMegabytes,
+        }))
+        return { success: true }
+      }
+      if (command.kind === 'set-warmup-config') {
+        await editConfig(currentRaw => ({
+          ...currentRaw,
+          warmupEnabled: command.enabled,
+          warmupThresholdPercent: command.thresholdPercent,
+          warmupCooldownMinutes: command.cooldownMinutes,
+        }))
         return { success: true }
       }
       if (command.kind === 'add-model') {

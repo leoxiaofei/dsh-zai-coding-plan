@@ -67,6 +67,17 @@ window.__ModuleLoader__.load({
       refreshInterval: '额度自动刷新间隔',
       refreshHint: '插件按这个间隔查询额度；到达额度重置时间后会立即重新查询。',
       refreshIntervalOption: '{seconds} 秒',
+      requestStrategyHeading: '请求策略',
+      requestImageLimit: '单次请求最多图片数',
+      requestImageSizeLimit: '图片总大小上限（MB）',
+      requestImageHint: '超出图片预算时，会自动省略最早的图片并重试，不会直接中断对话。',
+      warmupEnable: '启用账号预热',
+      warmupThreshold: '当前账号剩余额度不高于（%）',
+      warmupCooldown: '同一账号预热间隔（分钟）',
+      warmupHint: '仅在真实模型调用成功后、判定当前账号接近或达到额度上限时，才向下一个可用账号发送最多 1 token 的最小请求；不会在启动、刷新或空闲时发送。',
+      warmupLast: '最近预热：{name} · {result} · {time}',
+      warmupLastSuccess: '成功',
+      warmupLastFailure: '失败',
       schedulesHeading: '调度规则',
       schedulesRule1: '过滤已停用、未配置 Key、限流冷却或额度已用尽的账号；',
       schedulesRule2: '可用账号按「每周额度重置时间」从早到晚排序：每周额度越早重置的账号越优先；若重置时间相同，再按剩余额度更高、配置顺序靠前选择；',
@@ -207,6 +218,17 @@ window.__ModuleLoader__.load({
       refreshInterval: 'Quota refresh interval',
       refreshHint: 'Quota is checked at this interval and immediately again after a quota reset time passes.',
       refreshIntervalOption: '{seconds} s',
+      requestStrategyHeading: 'Request strategy',
+      requestImageLimit: 'Max images per request',
+      requestImageSizeLimit: 'Total image size limit (MB)',
+      requestImageHint: 'When the image budget is exceeded, the oldest images are offloaded automatically and the request is retried instead of failing the conversation.',
+      warmupEnable: 'Enable account warm-up',
+      warmupThreshold: 'Warm up when remaining quota is at most (%)',
+      warmupCooldown: 'Per-account warm-up cooldown (minutes)',
+      warmupHint: 'Only after a real model call succeeds, when the active account is near or at its quota limit, a minimal request (at most 1 token) is sent to the next available account. Nothing is sent on startup, refresh, or idle.',
+      warmupLast: 'Last warm-up: {name} · {result} · {time}',
+      warmupLastSuccess: 'succeeded',
+      warmupLastFailure: 'failed',
       schedulesHeading: 'Scheduling rules',
       schedulesRule1: 'Exclude disabled or keyless accounts, accounts in a rate-limit cooldown, and accounts whose 5-hour or weekly quota is exhausted.',
       schedulesRule2: 'Order available accounts by the earliest weekly quota reset deadline: the account whose weekly quota resets sooner goes first. Ties fall back to more remaining quota, then configured order.',
@@ -1552,6 +1574,37 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function SettingNumber({ label, value, min, max, disabled, onCommit }) {
+      const [text, setText] = useState(String(value))
+      useEffect(() => { setText(String(value)) }, [value])
+      const commit = () => {
+        const number = Number(text)
+        if (!Number.isInteger(number) || number < min || number > max) {
+          setText(String(value))
+          return
+        }
+        if (number === value) {
+          setText(String(value))
+          return
+        }
+        void onCommit(number)
+      }
+      return h('label', { className: 'zai-setting-row' },
+        h('span', null, label),
+        h('input', {
+          className: 'zai-input', type: 'number', value: text, min, max, step: 1,
+          disabled, 'aria-label': label,
+          onChange: event => setText(event.target.value),
+          onBlur: commit,
+          onKeyDown: event => {
+            if (event.key !== 'Enter') return
+            event.preventDefault()
+            event.currentTarget.blur()
+          },
+        }),
+      )
+    }
+
     function SettingsPage(props) {
       const { t, getLocale, store, api } = props
       const state = useQuotaStore(store, true)
@@ -1616,6 +1669,54 @@ window.__ModuleLoader__.load({
           ),
         ),
         h('section', { className: 'zai-card zai-settings-card' },
+          h('h3', null, t('requestStrategyHeading')),
+          h('div', { className: 'zai-settings-grid' },
+            h(SettingNumber, {
+              label: t('requestImageLimit'), value: data.maxRequestImages, min: 1, max: 50,
+              disabled: commands.busy || !data.canWrite,
+              onCommit: maxImages => commands.run({ kind: 'set-image-limits', maxImages, maxMegabytes: data.maxRequestImageMegabytes }),
+            }),
+            h(SettingNumber, {
+              label: t('requestImageSizeLimit'), value: data.maxRequestImageMegabytes, min: 1, max: 100,
+              disabled: commands.busy || !data.canWrite,
+              onCommit: maxMegabytes => commands.run({ kind: 'set-image-limits', maxImages: data.maxRequestImages, maxMegabytes }),
+            }),
+            h(SettingNumber, {
+              label: t('warmupThreshold'), value: data.warmupThresholdPercent, min: 0, max: 100,
+              disabled: commands.busy || !data.canWrite || !data.warmupEnabled,
+              onCommit: thresholdPercent => commands.run({
+                kind: 'set-warmup-config', enabled: data.warmupEnabled, thresholdPercent, cooldownMinutes: data.warmupCooldownMinutes,
+              }),
+            }),
+            h(SettingNumber, {
+              label: t('warmupCooldown'), value: data.warmupCooldownMinutes, min: 1, max: 1440,
+              disabled: commands.busy || !data.canWrite || !data.warmupEnabled,
+              onCommit: cooldownMinutes => commands.run({
+                kind: 'set-warmup-config', enabled: data.warmupEnabled, thresholdPercent: data.warmupThresholdPercent, cooldownMinutes,
+              }),
+            }),
+          ),
+          h('label', { className: 'zai-check' },
+            h('input', {
+              type: 'checkbox', checked: data.warmupEnabled, disabled: commands.busy || !data.canWrite,
+              onChange: event => { void commands.run({
+                kind: 'set-warmup-config', enabled: event.target.checked,
+                thresholdPercent: data.warmupThresholdPercent, cooldownMinutes: data.warmupCooldownMinutes,
+              }) },
+            }),
+            t('warmupEnable'),
+          ),
+          h('p', { className: 'zai-hint' }, t('requestImageHint')),
+          h('p', { className: 'zai-hint' }, t('warmupHint')),
+          data.warmupLast
+            ? h('p', { className: 'zai-hint' }, interpolate(t('warmupLast'), {
+                name: data.warmupLast.name,
+                result: data.warmupLast.ok ? t('warmupLastSuccess') : t('warmupLastFailure'),
+                time: formatDateTime(data.warmupLast.at, locale),
+              }))
+            : null,
+        ),
+        h('section', { className: 'zai-card zai-settings-card' },
           h('h3', null, t('modelsHeading')),
           h(ModelsManager, {
             data, t, busy: commands.busy,
@@ -1663,6 +1764,7 @@ window.__ModuleLoader__.load({
       const kinds = [
         'add-account', 'update-account', 'remove-account', 'set-account-enabled',
         'set-account-priority', 'clear-account-priority', 'set-region', 'set-refresh-seconds', 'refresh',
+        'set-image-limits', 'set-warmup-config',
         'add-model', 'update-model', 'remove-model',
       ]
       if (!kinds.includes(raw.kind)) throw new TypeError('不支持的账号操作')

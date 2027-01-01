@@ -27,6 +27,11 @@ let configState = {
   region: 'cn',
   refreshSeconds: 60,
   accounts: [],
+  maxRequestImages: 20,
+  maxRequestImageMegabytes: 20,
+  warmupEnabled: false,
+  warmupThresholdPercent: 10,
+  warmupCooldownMinutes: 60,
   // Simulate a catalog saved by the previous release (single text modality).
   modelCatalogVersion: 1,
   models: DEFAULT_MODELS.map(model => ({ ...model, inputModalities: ['text'] })),
@@ -37,6 +42,11 @@ const live = {
   accounts: { get: () => configState.accounts },
   models: { get: () => configState.models },
   modelCatalogVersion: { get: () => configState.modelCatalogVersion },
+  maxRequestImages: { get: () => configState.maxRequestImages },
+  maxRequestImageMegabytes: { get: () => configState.maxRequestImageMegabytes },
+  warmupEnabled: { get: () => configState.warmupEnabled },
+  warmupThresholdPercent: { get: () => configState.warmupThresholdPercent },
+  warmupCooldownMinutes: { get: () => configState.warmupCooldownMinutes },
 }
 const secrets = new Map()
 let adapterRegistration
@@ -76,6 +86,11 @@ ctx.provide('configEditor', {
       accounts: [...(next.accounts ?? [])],
       models: (next.models ?? []).map(model => ({ ...model, inputModalities: [...(model.inputModalities ?? ['text'])] })),
       modelCatalogVersion: next.modelCatalogVersion,
+      maxRequestImages: next.maxRequestImages ?? configState.maxRequestImages,
+      maxRequestImageMegabytes: next.maxRequestImageMegabytes ?? configState.maxRequestImageMegabytes,
+      warmupEnabled: next.warmupEnabled ?? configState.warmupEnabled,
+      warmupThresholdPercent: next.warmupThresholdPercent ?? configState.warmupThresholdPercent,
+      warmupCooldownMinutes: next.warmupCooldownMinutes ?? configState.warmupCooldownMinutes,
     }
   },
 })
@@ -143,6 +158,12 @@ await assert.rejects(() => adapter.resolveModel('zai-coding-plan', 'not-a-model'
 // Model catalog is editable and immediately visible to the adapter.
 const initialModels = await service.read()
 assert.equal(initialModels.models.length, 3)
+assert.equal(initialModels.maxRequestImages, 20)
+assert.equal(initialModels.maxRequestImageMegabytes, 20)
+assert.equal(initialModels.warmupEnabled, false)
+assert.equal(initialModels.warmupThresholdPercent, 10)
+assert.equal(initialModels.warmupCooldownMinutes, 60)
+assert.equal(initialModels.warmupLast, null)
 assert.equal(initialModels.models.find(model => model.id === 'glm-5.4').contextWindow, 1000000)
 assert.deepEqual(initialModels.models.find(model => model.id === 'glm-5.4').inputModalities, ['text', 'image'])
 assert.deepEqual(initialModels.models.find(model => model.id === 'glm-5.3').inputModalities, ['text'])
@@ -271,4 +292,20 @@ assert.equal(configState.accounts.length, 1)
 assert.ok(![...secrets.values()].includes('11111111.secret1'))
 assert.equal((await service.execute({ kind: 'remove-account', id: 'missing' })).success, false)
 
-console.log('host smoke test passed: adapter, quota refresh, scheduling, config, credentials, commands, region switch')
+// Request image budget and warm-up settings are validated and persisted.
+assert.equal((await service.execute({ kind: 'set-image-limits', maxImages: 12, maxMegabytes: 30 })).success, true)
+assert.equal(configState.maxRequestImages, 12)
+assert.equal(configState.maxRequestImageMegabytes, 30)
+assert.equal((await service.read()).maxRequestImages, 12)
+assert.equal((await service.execute({ kind: 'set-image-limits', maxImages: 0, maxMegabytes: 30 })).success, false)
+assert.equal((await service.execute({ kind: 'set-warmup-config', enabled: true, thresholdPercent: 20, cooldownMinutes: 30 })).success, true)
+assert.equal(configState.warmupEnabled, true)
+assert.equal(configState.warmupThresholdPercent, 20)
+assert.equal(configState.warmupCooldownMinutes, 30)
+const warmState = await service.read()
+assert.equal(warmState.warmupEnabled, true)
+assert.equal(warmState.warmupThresholdPercent, 20)
+assert.equal(warmState.warmupCooldownMinutes, 30)
+assert.equal((await service.execute({ kind: 'set-warmup-config', enabled: true, thresholdPercent: 101, cooldownMinutes: 30 })).success, false)
+
+console.log('host smoke test passed: adapter, quota refresh, scheduling, config, credentials, commands, region switch, image limits, warm-up')
