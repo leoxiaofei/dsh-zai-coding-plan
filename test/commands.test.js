@@ -41,8 +41,8 @@ test('parses valid commands and normalizes whitespace', () => {
   assert.deepEqual(parseCommand({ kind: 'set-image-limits', maxImages: 12, maxMegabytes: 30 }), {
     kind: 'set-image-limits', maxImages: 12, maxMegabytes: 30,
   })
-  assert.deepEqual(parseCommand({ kind: 'set-warmup-config', enabled: true, thresholdPercent: 15, cooldownMinutes: 30 }), {
-    kind: 'set-warmup-config', enabled: true, thresholdPercent: 15, cooldownMinutes: 30,
+  assert.deepEqual(parseCommand({ kind: 'set-warmup-config', enabled: true }), {
+    kind: 'set-warmup-config', enabled: true,
   })
   assert.deepEqual(parseCommand({ kind: 'refresh' }), { kind: 'refresh' })
 })
@@ -70,10 +70,7 @@ test('rejects invalid commands and API keys with actionable errors', () => {
   assert.throws(() => parseCommand({ kind: 'set-image-limits', maxImages: 51, maxMegabytes: 20 }), /1–50/)
   assert.throws(() => parseCommand({ kind: 'set-image-limits', maxImages: 20, maxMegabytes: 0 }), /1–100 MB/)
   assert.throws(() => parseCommand({ kind: 'set-image-limits', maxImages: 20, maxMegabytes: 101 }), /1–100 MB/)
-  assert.throws(() => parseCommand({ kind: 'set-warmup-config', enabled: 'yes', thresholdPercent: 10, cooldownMinutes: 60 }), /布尔值/)
-  assert.throws(() => parseCommand({ kind: 'set-warmup-config', enabled: true, thresholdPercent: -1, cooldownMinutes: 60 }), /0–100/)
-  assert.throws(() => parseCommand({ kind: 'set-warmup-config', enabled: true, thresholdPercent: 101, cooldownMinutes: 60 }), /0–100/)
-  assert.throws(() => parseCommand({ kind: 'set-warmup-config', enabled: true, thresholdPercent: 10, cooldownMinutes: 0 }), /1–1440/)
+  assert.throws(() => parseCommand({ kind: 'set-warmup-config', enabled: 'yes' }), /布尔值/)
   assert.throws(() => parseCommand({ kind: 'nope' }), /不支持/)
   assert.throws(() => parseCommand(null), CommandError)
 })

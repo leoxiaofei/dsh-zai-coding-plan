@@ -10,8 +10,6 @@ import {
   toModelDefinition,
   DEFAULT_REQUEST_IMAGE_COUNT, MIN_REQUEST_IMAGE_COUNT, MAX_REQUEST_IMAGE_COUNT,
   DEFAULT_REQUEST_IMAGE_MEGABYTES, MIN_REQUEST_IMAGE_MEGABYTES, MAX_REQUEST_IMAGE_MEGABYTES,
-  DEFAULT_WARMUP_THRESHOLD_PERCENT, MIN_WARMUP_THRESHOLD_PERCENT, MAX_WARMUP_THRESHOLD_PERCENT,
-  DEFAULT_WARMUP_COOLDOWN_MINUTES, MIN_WARMUP_COOLDOWN_MINUTES, MAX_WARMUP_COOLDOWN_MINUTES,
 } from './lib/models.js'
 import { CommandError, assertAccountLimit, assertModelLimit, parseCommand } from './lib/commands.js'
 import { QuotaStore } from './lib/quota-store.js'
@@ -72,8 +70,6 @@ const fields = {
   maxRequestImages: z.number().min(MIN_REQUEST_IMAGE_COUNT).max(MAX_REQUEST_IMAGE_COUNT).step(1).default(DEFAULT_REQUEST_IMAGE_COUNT),
   maxRequestImageMegabytes: z.number().min(MIN_REQUEST_IMAGE_MEGABYTES).max(MAX_REQUEST_IMAGE_MEGABYTES).step(1).default(DEFAULT_REQUEST_IMAGE_MEGABYTES),
   warmupEnabled: z.boolean().default(false),
-  warmupThresholdPercent: z.number().min(MIN_WARMUP_THRESHOLD_PERCENT).max(MAX_WARMUP_THRESHOLD_PERCENT).step(1).default(DEFAULT_WARMUP_THRESHOLD_PERCENT),
-  warmupCooldownMinutes: z.number().min(MIN_WARMUP_COOLDOWN_MINUTES).max(MAX_WARMUP_COOLDOWN_MINUTES).step(1).default(DEFAULT_WARMUP_COOLDOWN_MINUTES),
   accounts: z.array(z.object({
     id: z.string().required(),
     name: z.string().required(),
@@ -108,8 +104,6 @@ function readConfig(live) {
     maxRequestImages: clampInteger(valueOf('maxRequestImages'), MIN_REQUEST_IMAGE_COUNT, MAX_REQUEST_IMAGE_COUNT, DEFAULT_REQUEST_IMAGE_COUNT),
     maxRequestImageMegabytes: clampInteger(valueOf('maxRequestImageMegabytes'), MIN_REQUEST_IMAGE_MEGABYTES, MAX_REQUEST_IMAGE_MEGABYTES, DEFAULT_REQUEST_IMAGE_MEGABYTES),
     warmupEnabled: valueOf('warmupEnabled') === true,
-    warmupThresholdPercent: clampInteger(valueOf('warmupThresholdPercent'), MIN_WARMUP_THRESHOLD_PERCENT, MAX_WARMUP_THRESHOLD_PERCENT, DEFAULT_WARMUP_THRESHOLD_PERCENT),
-    warmupCooldownMinutes: clampInteger(valueOf('warmupCooldownMinutes'), MIN_WARMUP_COOLDOWN_MINUTES, MAX_WARMUP_COOLDOWN_MINUTES, DEFAULT_WARMUP_COOLDOWN_MINUTES),
     accounts: accounts.map(account => ({
       id: String(account.id),
       name: String(account.name),
@@ -345,6 +339,7 @@ export function apply(ctx, raw) {
   async function readState() {
     await quota.ensureFresh()
     const config = current()
+    if (config.warmupEnabled === true) void engine.warmupMissingResets()
     const credentials = credentialsOf()
     const configured = {}
     for (const account of config.accounts) {
@@ -413,8 +408,6 @@ export function apply(ctx, raw) {
       maxRequestImages: config.maxRequestImages,
       maxRequestImageMegabytes: config.maxRequestImageMegabytes,
       warmupEnabled: config.warmupEnabled,
-      warmupThresholdPercent: config.warmupThresholdPercent,
-      warmupCooldownMinutes: config.warmupCooldownMinutes,
       warmupLast: engine.lastWarmup ? { ...engine.lastWarmup } : null,
       models: config.models.map(model => ({ ...model, inputModalities: [...model.inputModalities] })),
       accounts,
@@ -462,8 +455,6 @@ export function apply(ctx, raw) {
         await editConfig(currentRaw => ({
           ...currentRaw,
           warmupEnabled: command.enabled,
-          warmupThresholdPercent: command.thresholdPercent,
-          warmupCooldownMinutes: command.cooldownMinutes,
         }))
         return { success: true }
       }

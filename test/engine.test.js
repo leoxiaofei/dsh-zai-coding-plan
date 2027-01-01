@@ -23,6 +23,8 @@ function makeQuota(snapshots = {}, errors = {}, cooldowns = {}) {
     snapshotsObject: () => snapshots,
     errorsObject: () => errors,
     cooldownsObject: () => cooldowns,
+    snapshotOf: id => snapshots[id],
+    errorOf: id => errors[id],
     noteSuccess: id => { calls.success.push(id); calls.dirty++ },
     noteFailure: (id, failure) => calls.failure.push({ id, failure }),
     markDirty: () => calls.dirty++,
@@ -180,23 +182,82 @@ test('requests image offload instead of failing when the request image budget is
   assert.equal(body.messages[0].content.filter(part => part.type === 'image_url').length, 2)
 })
 
-test('warms the next account only after a successful call and when quota is below threshold', async () => {
+test('warms enabled accounts whose 5-hour reset time is unknown, excluding quota communication errors', async () => {
   const accounts = [
     { id: 'a', name: 'A', enabled: true, credentialRef: 'A' },
     { id: 'b', name: 'B', enabled: true, credentialRef: 'B' },
+    { id: 'c', name: 'C', enabled: true, credentialRef: 'C' },
   ]
-  const quota = makeQuota({
-    a: snapshot(now + 3_600_000, 95, now + 86_400_000, 20),
-    b: snapshot(now + 3_600_000, 10, now + 3 * 86_400_000, 10),
+  const unknownSession = (weeklyReset = now + 3 * 86_400_000) => ({
+    level: 'pro',
+    fetchedAt: now - 1000,
+    windows: {
+      session: { usedPercent: 0, remainingPercent: 100, resetAt: null },
+      weekly: { usedPercent: 20, remainingPercent: 80, resetAt: weeklyReset },
+    },
   })
+  const snapshots = {
+    a: snapshot(now + 3_600_000),
+    b: unknownSession(),
+    c: unknownSession(),
+  }
+  const errors = { c: { message: 'quota endpoint offline', at: now } }
+  const quota = makeQuota(snapshots, errors)
   const requests = []
   const engine = new ZaiPlanEngine({
-    getConfig: () => ({
-      region: 'cn', accounts,
-      warmupEnabled: true, warmupThresholdPercent: 10, warmupCooldownMinutes: 60,
-    }),
+    getConfig: () => ({ region: 'cn', accounts, warmupEnabled: true }),
     quota,
     resolveApiKey: async account => `key-${account.id}`,
+    fetchImpl: async (_url, init) => {
+      const body = JSON.parse(init.body)
+      requests.push({ auth: init.headers.authorization, body })
+      return new Response('{"choices":[{"message":{"content":"ok"}}]}', { status: 200, headers: { 'content-type': 'application/json' } })
+    },
+    now: () => now,
+  })
+  await engine.warmupMissingResets()
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].auth, 'Bearer key-b')
+  assert.equal(requests[0].body.stream, false)
+  assert.equal(requests[0].body.max_tokens, 1)
+  assert.equal(requests[0].body.model, 'glm-5.3-flash')
+  assert.deepEqual(requests[0].body.messages, [{ role: 'user', content: 'ping' }])
+  assert.equal(engine.lastWarmup.accountId, 'b')
+  assert.equal(engine.lastWarmup.ok, true)
+  assert.equal(engine.lastWarmup.trigger, 'unknown-reset')
+  assert.deepEqual(quota.calls.success, ['b'])
+
+  await engine.warmupMissingResets()
+  assert.equal(requests.length, 1, 'stale quota data must not trigger another warm-up while awaiting reset')
+
+  snapshots.b = snapshot(now + 3_600_000)
+  await engine.warmupMissingResets()
+  assert.equal(requests.length, 1, 'the latch clears once the 5-hour reset is known')
+
+  delete errors.c
+  await engine.warmupMissingResets()
+  assert.equal(requests.length, 2, 'clearing the quota communication error allows the unknown-reset account to warm')
+  assert.equal(requests[1].auth, 'Bearer key-c')
+})
+
+test('warm-up is disabled by default and real usage suppresses duplicate warm-up while quota data is stale', async () => {
+  const accounts = [{ id: 'a', name: 'A', enabled: true, credentialRef: 'A' }]
+  const unknownSession = () => ({
+    level: 'pro',
+    fetchedAt: now - 1000,
+    windows: {
+      session: { usedPercent: 0, remainingPercent: 100, resetAt: null },
+      weekly: { usedPercent: 20, remainingPercent: 80, resetAt: now + 86_400_000 },
+    },
+  })
+  const snapshots = { a: unknownSession() }
+  const quota = makeQuota(snapshots)
+  const requests = []
+  let warmupEnabled = false
+  const engine = new ZaiPlanEngine({
+    getConfig: () => ({ region: 'cn', accounts, warmupEnabled }),
+    quota,
+    resolveApiKey: async () => 'key-a',
     hooks: { onSuccess: account => quota.noteSuccess(account.id) },
     fetchImpl: async (_url, init) => {
       const body = JSON.parse(init.body)
@@ -210,55 +271,23 @@ test('warms the next account only after a successful call and when quota is belo
   for await (const chunk of engine.stream(baseOptions)) chunks.push(chunk)
   assert.equal(chunks.at(-1).reason.kind, 'stop')
   await engine.waitForWarmup()
-  assert.equal(requests.length, 2)
-  assert.equal(requests[0].auth, 'Bearer key-a')
-  assert.equal(requests[0].body.stream, true)
-  assert.equal(requests[1].auth, 'Bearer key-b')
+  assert.equal(requests.length, 1)
+  assert.equal(engine.lastWarmup, null)
+
+  warmupEnabled = true
+  await engine.warmupMissingResets()
+  assert.equal(requests.length, 1, 'a real call already produces usage; stale unknown reset must not add a probe')
+
+  snapshots.a = snapshot(now + 3_600_000)
+  await engine.warmupMissingResets()
+  assert.equal(requests.length, 1)
+
+  snapshots.a = unknownSession()
+  await engine.warmupMissingResets()
+  assert.equal(requests.length, 2, 'a later unknown-reset episode is warmed again after the latch was cleared')
   assert.equal(requests[1].body.stream, false)
-  assert.equal(requests[1].body.max_tokens, 1)
-  assert.equal(requests[1].body.model, 'glm-5.3-flash')
-  assert.deepEqual(requests[1].body.messages, [{ role: 'user', content: 'ping' }])
-  assert.equal(engine.lastWarmup.accountId, 'b')
+  assert.equal(engine.lastWarmup.accountId, 'a')
   assert.equal(engine.lastWarmup.ok, true)
-  assert.equal(engine.lastWarmup.trigger, 'low-quota')
-  assert.deepEqual(quota.calls.success, ['a', 'b'])
-
-  await engine.maybeWarmupAfterSuccess('a')
-  assert.equal(requests.length, 2, 'the per-account warm-up cooldown suppresses a second probe')
-})
-
-test('does not warm up when disabled or when remaining quota is above the threshold', async () => {
-  const accounts = [
-    { id: 'a', name: 'A', enabled: true, credentialRef: 'A' },
-    { id: 'b', name: 'B', enabled: true, credentialRef: 'B' },
-  ]
-  const builds = () => ({
-    getConfig: () => ({
-      region: 'cn', accounts,
-      warmupEnabled: true, warmupThresholdPercent: 1, warmupCooldownMinutes: 60,
-    }),
-    quota: makeQuota({
-      a: snapshot(now + 3_600_000, 50, now + 86_400_000, 20),
-      b: snapshot(now + 3_600_000, 10, now + 3 * 86_400_000, 10),
-    }),
-    resolveApiKey: async account => `key-${account.id}`,
-    fetchImpl: async () => okStream(sseText('hello')),
-    now: () => now,
-  })
-  const aboveThreshold = new ZaiPlanEngine(builds())
-  for await (const _chunk of aboveThreshold.stream(baseOptions)) {}
-  await aboveThreshold.waitForWarmup()
-  assert.equal(aboveThreshold.lastWarmup, null)
-
-  const disabledOptions = builds()
-  disabledOptions.getConfig = () => ({
-    region: 'cn', accounts,
-    warmupEnabled: false, warmupThresholdPercent: 100, warmupCooldownMinutes: 60,
-  })
-  const disabled = new ZaiPlanEngine(disabledOptions)
-  for await (const _chunk of disabled.stream(baseOptions)) {}
-  await disabled.waitForWarmup()
-  assert.equal(disabled.lastWarmup, null)
 })
 
 test('fails over after HTTP 429 before output and succeeds with the next account', async () => {
